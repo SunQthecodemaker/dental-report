@@ -253,3 +253,202 @@ ${logsBlock}
   return { systemPrompt, userMessage }
 }
 
+
+
+// ───────────────────────────────────────────
+// 상담자 수정 사례 → 본문 작성 프롬프트에 자동 첨부 (2026-12-11)
+//
+// 규칙을 새로 만들지 않고, 상담자가 최근 실제로 고친 문장 쌍(AI 초안 → 수정본)을
+// 매 작성 때 그대로 보여 준다. 저장할 때마다 쌓이므로 따로 「분석」을 돌리지 않아도
+// 다음 글부터 반영된다.
+//   - 사진(figure·figcaption·img)은 빼고 비교 (캡션 글자는 수정이 아님)
+//   - 상담자가 새로 「덧붙인」 문장은 넣지 않는다 — 상담 현장에서만 아는 내용이라
+//     따라 하면 입력에 없는 사실을 지어내게 된다. 「고친 것」과 「지운 것」만 쓴다.
+//   - 고친 문장이라도 부위·치아·치료 낱말이 새로 생긴 쌍은 뺀다 (사실을 보탠 수정)
+//   - 표준 4섹션만 비교한다 (제목이 바뀐 섹션은 삭제로 오인하지 않게 건너뜀)
+//   - 리포트마다 가장 늦은 저장본만 쓴다 (중간 저장 중복 방지)
+// ───────────────────────────────────────────
+
+const EXAMPLE_REPORTS = 15      // 최근 리포트 몇 개에서 뽑을지
+const EXAMPLE_FETCH_ROWS = 60   // 리포트별 최신본을 고르기 위해 읽을 로그 행 수
+const EXAMPLE_MAX_PAIRS = 40    // 프롬프트에 넣을 최대 문장 쌍
+const EXAMPLE_MAX_CHARS = 6000  // 블록 전체 글자 상한 (머리말 포함)
+const EXAMPLE_TIMEOUT_MS = 5000 // 사례 조회가 늦으면 사례 없이 작성
+const SENT_MAX = 220            // 문장 하나 최대 글자
+const STD_SECTIONS = ['구외 소견', '구내 소견', '치료 계획', '종합 안내']
+
+// 사실을 보탰는지 가리는 낱말 (부위·치아·치료·숫자)
+const FACT_WORDS = /오른쪽|왼쪽|위턱|아래턱|앞니|송곳니|작은\s?어금니|큰\s?어금니|어금니|사랑니|유치|발치|임플란트|수술|스크류|장치|보철|크라운|\d{2,}/g
+
+/** 본문 HTML → Map(표준 섹션 → [문장…]) (사진 제외, 문단·목록·줄바꿈 경계 유지) */
+function sentencesBySection(html) {
+  const out = new Map()
+  if (!html || typeof DOMParser === 'undefined') return out
+  const doc = new DOMParser().parseFromString(`<div id="root">${html}</div>`, 'text/html')
+  const root = doc.getElementById('root')
+  if (!root) return out
+  root.querySelectorAll('figure, figcaption, img').forEach(n => n.remove())
+  root.querySelectorAll('br').forEach(n => n.replaceWith('\n'))
+  let title = null
+  for (const node of Array.from(root.childNodes)) {
+    if (node.nodeType === 1 && node.tagName === 'H2') {
+      const t = (node.textContent || '').replace(/\s+/g, ' ').trim()
+      title = STD_SECTIONS.includes(t) ? t : null
+      continue
+    }
+    if (!title) continue
+    const blocks = node.nodeType === 1 && node.matches('ul,ol')
+      ? Array.from(node.querySelectorAll(':scope > li'))
+      : [node]
+    for (const b of blocks) {
+      for (const line of (b.textContent || '').split('\n')) {
+        const text = normalize(line)
+        if (!text) continue
+        const sents = text.split(/(?<=[.?!])\s+/).map(s => s.trim()).filter(Boolean)
+        if (!out.has(title)) out.set(title, [])
+        out.get(title).push(...sents)
+      }
+    }
+  }
+  return out
+}
+
+function bigrams(s) {
+  const t = (s || '').replace(/\s+/g, '')
+  const set = new Set()
+  for (let i = 0; i < t.length - 1; i++) set.add(t.slice(i, i + 2))
+  return set
+}
+
+function similarity(a, b) {
+  const A = bigrams(a), B = bigrams(b)
+  if (!A.size || !B.size) return 0
+  let hit = 0
+  for (const x of A) if (B.has(x)) hit++
+  return (2 * hit) / (A.size + B.size)
+}
+
+/** a 에서 b 에 있는 문장을 등장 횟수만큼 지운 나머지 (중복 문장 대응) */
+function multisetMinus(a, b) {
+  const count = new Map()
+  for (const s of b) count.set(s, (count.get(s) || 0) + 1)
+  const rest = []
+  for (const s of a) {
+    const c = count.get(s) || 0
+    if (c > 0) count.set(s, c - 1)
+    else rest.push(s)
+  }
+  return rest
+}
+
+const factSet = (s) => new Set((s.match(FACT_WORDS) || []).map(w => w.replace(/\s/g, '')))
+const addsFacts = (draft, edited) => {
+  const d = factSet(draft)
+  for (const w of factSet(edited)) if (!d.has(w)) return true
+  return false
+}
+const bare = (s) => s.replace(/[\s.,·]/g, '')
+const clip = (s) => (s.length > SENT_MAX ? s.slice(0, SENT_MAX) + '…' : s)
+
+/** 초안·수정본 → [{ section, kind:'changed'|'removed', draft, edited }] */
+export function extractEditedSentencePairs(draftHtml, editedHtml) {
+  let a, b
+  try {
+    a = sentencesBySection(draftHtml)
+    b = sentencesBySection(editedHtml)
+  } catch {
+    return []
+  }
+  const pairs = []
+  for (const section of STD_SECTIONS) {
+    const draftS = a.get(section) || []
+    // 수정본에서 섹션이 통째로 사라졌으면 「섹션 삭제」 한 줄로만 (문장별 삭제로 늘어놓지 않음)
+    if (!b.has(section)) {
+      if (draftS.length) pairs.push({ section, kind: 'sectionRemoved', draft: '', edited: '' })
+      continue
+    }
+    const editS = b.get(section)
+    const removed = multisetMinus(draftS, editS)
+    const added = multisetMinus(editS, draftS)
+    const used = new Set()
+    for (const d of removed) {
+      let best = -1, bestScore = 0, second = 0
+      added.forEach((e, i) => {
+        if (used.has(i)) return
+        const sc = similarity(d, e)
+        if (sc > bestScore) { second = bestScore; bestScore = sc; best = i }
+        else if (sc > second) second = sc
+      })
+      if (best >= 0 && bestScore >= 0.35) {
+        used.add(best)
+        const e = added[best]
+        if (bare(d) === bare(e)) continue           // 띄어쓰기·문장부호만 다름
+        if (bestScore - second < 0.1) continue        // 짝이 애매함
+        if (addsFacts(d, e)) continue                 // 부위·치아·치료 낱말을 보탠 수정
+        pairs.push({ section, kind: 'changed', draft: clip(d), edited: clip(e) })
+      } else {
+        pairs.push({ section, kind: 'removed', draft: clip(d), edited: '' })
+      }
+    }
+  }
+  return pairs
+}
+
+const withTimeout = (p, ms) => Promise.race([p, new Promise(r => setTimeout(() => r(null), ms))])
+
+/**
+ * 본문 작성 프롬프트에 붙일 「상담자 수정 사례」 블록. 실패·지연 시 빈 문자열 (작성은 계속).
+ */
+export async function buildEditExamplesBlock() {
+  try {
+    const res = await withTimeout(
+      supabase
+        .from('edit_learning_logs')
+        .select('id, report_id, created_at, draft_body, edited_body')
+        .order('created_at', { ascending: false })
+        .order('id', { ascending: false })
+        .limit(EXAMPLE_FETCH_ROWS),
+      EXAMPLE_TIMEOUT_MS,
+    )
+    if (!res || res.error || !res.data) return ''
+
+    const seen = new Set()
+    const latest = []
+    for (const row of res.data) {
+      const key = row.report_id || row.id
+      if (seen.has(key)) continue
+      seen.add(key)
+      latest.push(row)
+      if (latest.length >= EXAMPLE_REPORTS) break
+    }
+
+    const header = `\n\n═══════════════════════════════════
+**✍️ 상담자 수정 사례 (최근 저장분에서 자동으로 뽑음)**
+═══════════════════════════════════
+이 치과 상담자가 AI 초안을 이렇게 고치거나 지워서 저장했습니다.
+- 같은 종류의 문장을 쓸 때는 **처음부터 수정 쪽처럼** 쓰고, 상담자가 반복해서 지우는 종류의 문장은 쓰지 마시오. 용어 선택·표현 방식·무엇을 넣고 뺄지를 여기서 배우시오.
+- ⛔ 사례는 **다른 환자** 것입니다. 사례 속 치아·부위·진단·치료 내용은 이번 환자와 무관하니 한 단어도 가져오지 마시오. 환자 사실은 오직 이번 입력에서만.
+- 사례와 위 지침이 부딪히면: 환각 금지(입력에 없는 사실 추가 금지)는 위 지침을 따르고, 표현·용어·문장을 넣을지 뺄지는 사례를 따르시오.
+
+`
+    const lines = []
+    let chars = header.length
+    outer:
+    for (const row of latest) {
+      for (const p of extractEditedSentencePairs(row.draft_body, row.edited_body)) {
+        const line = p.kind === 'changed'
+          ? `- (${p.section}) 초안: ${p.draft}\n  → 수정: ${p.edited}`
+          : p.kind === 'removed'
+            ? `- (${p.section}) 초안: ${p.draft}\n  → (삭제함)`
+            : `- (${p.section}) 섹션 전체를 삭제함`
+        if (chars + line.length + 1 > EXAMPLE_MAX_CHARS || lines.length >= EXAMPLE_MAX_PAIRS) break outer
+        lines.push(line)
+        chars += line.length + 1
+      }
+    }
+    if (lines.length === 0) return ''
+    return header + lines.join('\n')
+  } catch {
+    return ''
+  }
+}

@@ -2,6 +2,7 @@ import { supabase } from './supabase'
 import { summaryWithKoreanTeeth } from './toothCode'
 import { loadStaffFormConfig, ruleMatchesStaffForm, DEFAULT_STAFF_FORM_CONFIG } from './staffFormConfig'
 import { runJobWithFallback } from './aiJobs'
+import { buildEditExamplesBlock } from './learning'
 
 /**
  * 텍스트 AI 공용 진입점 — VPS 워커(Claude → Codex 구독). 둘 다 실패하면 에러를 던진다.
@@ -512,7 +513,7 @@ export async function buildComposePrompt({ summary, staffForm }) {
   if (summaryIsEmpty(summary)) return null
 
   const koreanSummary = summaryWithKoreanTeeth(summary)
-  const settings = await loadClinicSettings()
+  const [settings, editExamplesBlock] = await Promise.all([loadClinicSettings(), buildEditExamplesBlock()])
 
   let instructionsBlock = ''
   if (settings.aiInstructions.length > 0) {
@@ -714,7 +715,7 @@ export async function buildComposePrompt({ summary, staffForm }) {
 12. 본문 어디에도 한자(治療·患者·計劃·案內·問題 등)가 섞여 들어가지 않았는가? h2 섹션 라벨이 정확히 \`구외 소견\` / \`구내 소견\` / \`치료 계획\` / \`종합 안내\` 중 하나인가?
 13. **종합 안내와 personalNote 에 비용·경제 사정이 한 글자도 안 들어갔는가?** ("비용", "부담", "할부", "금액", "경제적", "가격" 등) 환자가 밝힌 형편은 어조로만 반영하고 문장으로 남기면 안 된다. 시간·직업·가정 형편 같은 개인 사정도 마찬가지.
 
-하나라도 실패하면 즉시 해당 부분 재작성 후 다시 체크. 통과 후에만 JSON 출력.${instructionsBlock}${guidelinesBlock}${terminologyBlock}${strengthsBlock}`
+하나라도 실패하면 즉시 해당 부분 재작성 후 다시 체크. 통과 후에만 JSON 출력.${instructionsBlock}${editExamplesBlock}${guidelinesBlock}${terminologyBlock}${strengthsBlock}`
 
   // 정리 탭에서 사용자가 편집한 통합 텍스트가 있으면 단일 블록으로 그대로 전달
   // (`## 골격 문제` / `## 치성 문제` / `## 치료 계획 [1]` / `## 전체 추가 메모` 헤더 포함)
