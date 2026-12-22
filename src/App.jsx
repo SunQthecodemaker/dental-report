@@ -3,6 +3,7 @@ import ErrorBoundary from './components/ErrorBoundary'
 import Dashboard from './pages/Dashboard'
 import Editor from './pages/Editor'
 import ReportView from './pages/ReportView'
+import ShortLink from './pages/ShortLink'
 import Settings from './pages/Settings'
 
 function App() {
@@ -14,6 +15,7 @@ function App() {
           <Route path="/editor/:chartNumber" element={<Editor />} />
           <Route path="/settings" element={<Settings />} />
           <Route path="/report/:reportId" element={<ReportView />} />
+          <Route path="/r/:code" element={<ShortLink />} />
         </Routes>
       </BrowserRouter>
     </ErrorBoundary>

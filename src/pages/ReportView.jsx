@@ -6,6 +6,28 @@ import { migrateToNewFormat } from '../lib/gemini'
 import { loadTreatmentCases, loadStrengthCards } from '../lib/library'
 import { loadCasesFromSheet } from '../lib/caseSheet'
 
+export const REPORT_NOT_FOUND = '상담 리포트를 찾을 수 없습니다.'
+
+// 짧은 링크(/r/:code) 화면도 같은 모양을 쓴다.
+export function ReportLoading() {
+  return (
+    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', height: '100vh', background: '#f5f2ed', fontFamily: "'Nanum Myeongjo', serif" }}>
+      <div style={{ textAlign: 'center', color: '#5a5a55' }}>불러오는 중...</div>
+    </div>
+  )
+}
+
+export function ReportNotice({ message }) {
+  return (
+    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', height: '100vh', background: '#f5f2ed', fontFamily: "'Nanum Myeongjo', serif" }}>
+      <div style={{ textAlign: 'center', padding: '40px', background: '#fff', borderRadius: '16px', boxShadow: '0 4px 12px rgba(0,0,0,0.1)', maxWidth: '320px' }}>
+        <div style={{ fontSize: '16px', fontWeight: 600, color: '#1a1a18', marginBottom: '8px' }}>프라임에스 치과교정과</div>
+        <div style={{ fontSize: '14px', color: '#5a5a55' }}>{message}</div>
+      </div>
+    </div>
+  )
+}
+
 export default function ReportView() {
   const { reportId } = useParams()
   const [report, setReport] = useState(null)
@@ -52,30 +74,15 @@ export default function ReportView() {
         setSelectedStrengths(strengthIds.map(id => strengthMap.get(id)).filter(Boolean))
       }
     } catch {
-      setError('상담 리포트를 찾을 수 없습니다.')
+      setError(REPORT_NOT_FOUND)
     } finally {
       setLoading(false)
     }
   }
 
-  if (loading) {
-    return (
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', height: '100vh', background: '#f5f2ed', fontFamily: "'Nanum Myeongjo', serif" }}>
-        <div style={{ textAlign: 'center', color: '#5a5a55' }}>불러오는 중...</div>
-      </div>
-    )
-  }
+  if (loading) return <ReportLoading />
 
-  if (error) {
-    return (
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', height: '100vh', background: '#f5f2ed', fontFamily: "'Nanum Myeongjo', serif" }}>
-        <div style={{ textAlign: 'center', padding: '40px', background: '#fff', borderRadius: '16px', boxShadow: '0 4px 12px rgba(0,0,0,0.1)', maxWidth: '320px' }}>
-          <div style={{ fontSize: '16px', fontWeight: 600, color: '#1a1a18', marginBottom: '8px' }}>프라임에스 치과교정과</div>
-          <div style={{ fontSize: '14px', color: '#5a5a55' }}>{error}</div>
-        </div>
-      </div>
-    )
-  }
+  if (error) return <ReportNotice message={error} />
 
   const content = migrateToNewFormat(report.sections || {})
 
