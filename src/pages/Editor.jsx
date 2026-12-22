@@ -18,6 +18,7 @@ import { loadClinicalFormConfig } from '../lib/formConfig'
 import { getByChartNumber, updateReport, acquireLock, releaseLock, isOtherPcEditing, PROGRESS_STAGES } from '../lib/reports'
 import { getStepStatuses, STATUS_TONE, deriveStage, maxStage } from '../lib/progress'
 import { getPcLabel } from '../lib/session'
+import { ensureShortCode, shortLink } from '../lib/shortCode'
 
 const INITIAL_STAFF_FORM = {
   personality: [], anxiety: [], costReaction: [], interests: [],
@@ -353,7 +354,14 @@ export default function Editor() {
         expires_at: expiresAt.toISOString(),
         progress_stage: 'done',
       })
-      const link = `${window.location.origin}/dental-report/report/${report.id}`
+      // 환자용 짧은 링크 (r.primes.co.kr/<코드>). 코드를 못 만들면 긴 링크로 대신한다.
+      let link
+      try {
+        link = shortLink(await ensureShortCode(report.id))
+      } catch (e) {
+        console.error('short code failed', e)
+        link = `${window.location.origin}/dental-report/report/${report.id}`
+      }
       setSavedLink(link)
       alert('저장 완료! 링크가 생성되었습니다.')
     } catch (err) {
