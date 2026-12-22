@@ -631,6 +631,12 @@ export default function Editor() {
         <div style={headerS.right}>
           <span style={{ fontSize: '12px', color: '#9ca3af' }}>{getPcLabel()}</span>
           <button onClick={() => navigate('/settings')} style={{ ...btnStyle('#374151'), fontSize: '13px', padding: '8px 14px' }}>AI 설정</button>
+          {step === 5 && savedLink && (
+            <span
+              title="환자용 링크 (드래그해서 선택 가능)"
+              style={{ fontSize: '14px', fontWeight: 600, color: '#374151', background: '#f3f4f6', border: '1px solid #d1d5db', borderRadius: '6px', padding: '7px 10px', userSelect: 'all', whiteSpace: 'nowrap', maxWidth: '340px', overflow: 'hidden', textOverflow: 'ellipsis' }}
+            >{savedLink.replace(/^https?:\/\//, '')}</span>
+          )}
           {step === 5 && savedLink && <button onClick={handleCopyLink} style={btnStyle('#6a9b7a')}>링크 복사</button>}
           {step === 5 && <button onClick={handleSave} disabled={isSaving} style={btnStyle('#b5976a')}>{isSaving ? '저장 중...' : '저장 + 링크 생성'}</button>}
         </div>
