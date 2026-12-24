@@ -33,7 +33,8 @@ export const DEFAULT_DIAGNOSIS_CONFIG = {
       items: [
         { key: 'angleRight',        label: "Angle's Class 우측", type: 'radio',    options: ['I', 'II', 'III'], severe: false },
         { key: 'angleLeft',         label: "Angle's Class 좌측", type: 'radio',    options: ['I', 'II', 'III'], severe: false },
-        { key: 'midlineDeviation',  label: '정중선 편위',       type: 'checkbox', options: ['상악 기준 하악 좌측 변위', '상악 기준 하악 우측 변위', '하악 기준 상악 좌측 변위', '하악 기준 상악 우측 변위'], severe: true },
+        // pair: 앞 보기(options) 하나 + 뒤 보기(options2) 하나를 골라 한 문장으로 합친다 (예: 상악 기준 하악이 좌측 변위)
+        { key: 'midlineDeviation',  label: '정중선 편위',       type: 'pair',     options: ['상악 기준 하악이', '하악 기준 상악이'], options2: ['좌측 변위', '우측 변위'], severe: true },
         { key: 'spaceUpper',        label: '공간평가 — 상악',   type: 'radio',    options: ['총생(치아 자리 부족)', '공간(치아 사이 벌어짐)'], severe: true },
         { key: 'spaceLower',        label: '공간평가 — 하악',   type: 'radio',    options: ['총생(치아 자리 부족)', '공간(치아 사이 벌어짐)'], severe: true },
         { key: 'anteriorRelation',  label: '전치 관계',        type: 'checkbox', options: ['개방교합', '과개교합', '반대교합', '절단 교합', '돌출'], severe: true },

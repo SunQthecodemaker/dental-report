@@ -78,6 +78,11 @@ function itemValueToText(sectionKey, item, value) {
   const tag = severityTag(getSeverity(value[sectionKey], item.key))
   if (item.type === 'text') return v ? `${item.label}: ${v}${tag}` : null
   if (item.type === 'radio') return v ? `${item.label}: ${v}${tag}` : null
+  if (item.type === 'pair') {
+    // 옛 진단서는 체크 목록(예: ['있음'])으로 저장돼 있다
+    const text = Array.isArray(v) ? v.join(', ') : v
+    return text ? `${item.label}: ${text}${tag}` : null
+  }
   if (item.type === 'checkbox') {
     if (Array.isArray(v) && v.length > 0) return `${item.label}: ${v.join(', ')}${tag}`
     return null
@@ -233,6 +238,17 @@ export default function ClinicalForm({
     updateField(section, key, updated)
   }
 
+  // pair 항목: 앞(_a)·뒤(_b) 보기를 따로 고르고, 합친 문장을 key 에 같이 저장한다
+  const setPair = (section, key, part, option) => {
+    const cur = value[section] || {}
+    const a = part === 'a' ? (cur[`${key}_a`] === option ? '' : option) : (cur[`${key}_a`] || '')
+    const b = part === 'b' ? (cur[`${key}_b`] === option ? '' : option) : (cur[`${key}_b`] || '')
+    onChange({
+      ...value,
+      [section]: { ...cur, [`${key}_a`]: a, [`${key}_b`]: b, [key]: [a, b].filter(Boolean).join(' ') },
+    })
+  }
+
   const setRadio = (section, key, option) => {
     const current = value[section]?.[key]
     updateField(section, key, current === option ? '' : option)
@@ -241,7 +257,7 @@ export default function ClinicalForm({
   const hasValue = (section, key, item) => {
     const val = value[section]?.[key]
     if (item.type === 'text') return val && val.length > 0
-    if (item.type === 'radio') return val && val.length > 0
+    if (item.type === 'radio' || item.type === 'pair') return val && val.length > 0
     if (item.type === 'checkbox' || item.type === 'checkbox_text') return Array.isArray(val) && val.length > 0
     return false
   }
@@ -338,6 +354,26 @@ export default function ClinicalForm({
                           placeholder={item.textPlaceholder}
                           style={{ ...textInputStyle, minWidth: '160px', maxWidth: '240px' }}
                         />
+                      </>
+                    ) : item.type === 'pair' ? (
+                      <>
+                        {[['a', item.options], ['b', item.options2]].map(([part, opts], gi) => (
+                          <span key={part} style={{ display: 'inline-flex', flexWrap: 'wrap', alignItems: 'center', gap: '6px' }}>
+                            {gi > 0 && <span style={{ color: '#d1d5db', margin: '0 4px' }}>|</span>}
+                            {(opts || []).map(opt => {
+                              const selected = value[section.key]?.[`${item.key}_${part}`] === opt
+                              return (
+                                <button
+                                  key={opt}
+                                  onClick={() => setPair(section.key, item.key, part, opt)}
+                                  style={chipStyle(selected, section.color || '#374151')}
+                                >
+                                  {opt}
+                                </button>
+                              )
+                            })}
+                          </span>
+                        ))}
                       </>
                     ) : item.type === 'radio' ? (
                       (item.options || []).map(opt => {

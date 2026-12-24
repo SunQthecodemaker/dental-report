@@ -12,6 +12,7 @@ const ITEM_TYPES = [
   { value: 'checkbox',      label: '여러 선택' },
   { value: 'radio',         label: '하나 선택' },
   { value: 'checkbox_text', label: '선택 + 자유입력' },
+  { value: 'pair',          label: '두 단계 선택 (앞·뒤 하나씩)' },
   { value: 'text',          label: '자유입력만' },
 ]
 
