@@ -53,7 +53,7 @@ export const DEFAULT_DIAGNOSIS_CONFIG = {
         { key: 'wisdomTeeth',      label: '사랑니',       type: 'checkbox',      options: ['#18', '#28', '#38', '#48'], severe: false },
         { key: 'tmj',              label: '턱관절 — 관절', type: 'checkbox',     options: ['통증', '개구제한', '소리', '과두 흡수'], severe: false },
         { key: 'tmjMuscle',        label: '턱관절 — 근육', type: 'checkbox',     options: ['통증'], severe: false },
-        { key: 'functionalOcclusion', label: '기능교합',   type: 'checkbox',      options: ['CR-MICP', '전치유도 소실', '견치유도 소실'], severe: false },
+        { key: 'functionalOcclusion', label: '기능교합',   type: 'checkbox',      options: ['CR MIP discrepancy', '전치유도 소실', '견치유도 소실'], severe: false },
         { key: 'periodontal',      label: '치주 상태',    type: 'checkbox',      options: ['치은염', '치주염'], severe: true },
         { key: 'oralHygiene',      label: '구강위생상태', type: 'radio',         options: ['양호', '보통', '불량'], severe: false },
         { key: 'caries',           label: '충치 (우식)',  type: 'checkbox_text', options: ['우식 활성도 높음'], textPlaceholder: '치아번호 (예: #16, #26)', severe: false },
