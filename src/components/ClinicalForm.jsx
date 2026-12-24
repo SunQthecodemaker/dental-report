@@ -65,6 +65,14 @@ function severityTag(severity) {
   return ''
 }
 
+// checkbox_text 의 글자 칸 값. 새 값(<key>_text)이 없으면 옛 글자 항목(legacyTextKey) 값을 쓴다.
+function checkboxTextValue(sectionData, item) {
+  const t = sectionData?.[`${item.key}_text`]
+  if (t !== undefined && t !== null) return t
+  const legacy = item.legacyTextKey ? sectionData?.[item.legacyTextKey] : ''
+  return typeof legacy === 'string' ? legacy : ''
+}
+
 function itemValueToText(sectionKey, item, value) {
   const v = value[sectionKey]?.[item.key]
   const tag = severityTag(getSeverity(value[sectionKey], item.key))
@@ -76,7 +84,7 @@ function itemValueToText(sectionKey, item, value) {
   }
   if (item.type === 'checkbox_text') {
     const arr = Array.isArray(v) ? v : []
-    const text = value[sectionKey]?.[`${item.key}_text`]
+    const text = checkboxTextValue(value[sectionKey], item)
     if (arr.length === 0 && !text) return null
     const parts = [...arr]
     if (text) parts.push(text)
@@ -215,8 +223,10 @@ export default function ClinicalForm({
     })
   }
 
-  const toggleCheckbox = (section, key, option) => {
-    const current = value[section]?.[key] || []
+  // options 를 주면 지금 보기에 없는 옛 선택값(예: 예전 '있음')은 누를 때 정리한다.
+  const toggleCheckbox = (section, key, option, options) => {
+    const raw = value[section]?.[key]
+    const current = (Array.isArray(raw) ? raw : []).filter(o => !options || options.includes(o))
     const updated = current.includes(option)
       ? current.filter(o => o !== option)
       : [...current, option]
@@ -314,7 +324,7 @@ export default function ClinicalForm({
                           return (
                             <button
                               key={opt}
-                              onClick={() => toggleCheckbox(section.key, item.key, opt)}
+                              onClick={() => toggleCheckbox(section.key, item.key, opt, item.options)}
                               style={chipStyle(selected, section.color || '#374151')}
                             >
                               {opt}
@@ -323,7 +333,7 @@ export default function ClinicalForm({
                         })}
                         <input
                           type="text"
-                          value={value[section.key]?.[`${item.key}_text`] || ''}
+                          value={checkboxTextValue(value[section.key], item)}
                           onChange={e => updateField(section.key, `${item.key}_text`, e.target.value)}
                           placeholder={item.textPlaceholder}
                           style={{ ...textInputStyle, minWidth: '160px', maxWidth: '240px' }}
@@ -348,7 +358,7 @@ export default function ClinicalForm({
                         return (
                           <button
                             key={opt}
-                            onClick={() => toggleCheckbox(section.key, item.key, opt)}
+                            onClick={() => toggleCheckbox(section.key, item.key, opt, item.options)}
                             style={chipStyle(selected, section.color || '#374151')}
                           >
                             {opt}
