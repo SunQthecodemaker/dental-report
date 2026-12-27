@@ -89,15 +89,15 @@ AI 출력 품질을 고치려면 워커가 아니라 `gemini.js` 의 프롬프�
 ### 덴트웹 환자 찾기 (등록 화면, 2026-12-27)
 
 ```
-화면 lib/dentweb.js → Edge Function dentweb-lookup → 표 dentweb_lookups (RLS·정책 없음, 응답 뒤 삭제)
-   ↓ Realtime
-본진(병원 LAN NAS) ~/apps/dentweb-bridge (소스 bonjin-dentweb/, cron 2분 start.sh)
-   ↓ 병원 서버 ortho-calc http://192.168.0.189:8767/api/search (읽기 전용)
+1순위  브라우저 → http://192.168.0.189:8767/api/search   (병원 서버 ortho-calc, 읽기 전용, 내부망만)
+2순위  브라우저 → Edge Function dentweb-lookup → 표 dentweb_lookups → 본진 ~/apps/dentweb-bridge → 같은 서버
 ```
 
-- 앱 주소(github.io·localhost:5173/4173)와 **병원 공인 IP** 에서 온 요청만 받는다. 병원 IP = 본진 heartbeat(5분) 의 IP.
-- 병원 밖에서는 「병원 안 PC 에서만」 안내 → 직접 입력. 본진이 꺼져 있으면 「연결 프로그램 응답 없음」.
-- 함수 소스 = `supabase/functions/dentweb-lookup/` (배포는 Supabase MCP/CLI, verify_jwt=false).
+- 1순위: 서버가 `https://sunqthecodemaker.github.io` 출처의 GET /api/search 에만 CORS 를 준다. 크롬이 PC 마다 처음 한 번
+  「로컬 네트워크 접근」 허용을 묻는다(fetch 에 `targetAddressSpace: 'local'`). 환자 정보가 병원 밖으로 안 나간다.
+- 2순위(직접이 막히면 10분간): 앱 주소·병원 공인 IP 에서만. **실제 병원 PC 에서 1순위가 확인되면 없앤다**
+  (`searchCloud`·`supabase/functions/dentweb-lookup/`·`bonjin-dentweb/`·표·본진 cron).
+- 코드 = `src/lib/dentweb.js`. 서버 쪽 = NAS `프라임S-진료관리/교정계산기/계산기/server/calc_web.py`.
 
 ---
 
