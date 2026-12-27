@@ -33,6 +33,8 @@ export default function Dashboard() {
   const [dwResults, setDwResults] = useState(null) // null = 안 찾음, [] = 결과 없음
   const [dwError, setDwError] = useState('')
   const [dwPicked, setDwPicked] = useState(null)   // 불러온 덴트웹 환자 (표시용)
+  const [dwVia, setDwVia] = useState('')           // 'direct' 병원 서버 직접 | 'cloud' 클라우드 경유
+  const [dwPrompt, setDwPrompt] = useState(false)  // 크롬 「로컬 네트워크 접근」 허용 창 안내
   const dwSeq = useRef(0)
 
   async function handleDentwebSearch() {
@@ -42,14 +44,17 @@ export default function Dashboard() {
     const seq = ++dwSeq.current
     setDwBusy(true)
     try {
-      const rows = await searchDentweb(q)
+      const { patients: rows, via } = await searchDentweb(q, { onPrompt: () => { if (seq === dwSeq.current) setDwPrompt(true) } })
       if (seq !== dwSeq.current) return
+      setDwPrompt(false)
+      setDwVia(via)
       // 이름이 딱 맞는 환자가 한 명뿐이면 바로 불러온다
       const exact = rows.filter(r => r.name === q)
       if (rows.length === 1 && exact.length === 1) { pickDentweb(exact[0]); return }
       setDwResults(rows)
     } catch (err) {
       if (seq !== dwSeq.current) return
+      setDwPrompt(false)
       setDwResults(null)
       setDwError(err.message || '덴트웹 찾기 실패')
     } finally {
@@ -62,6 +67,7 @@ export default function Dashboard() {
     setChartManual(false)
     dwSeq.current++ // 늦게 오는 이전 찾기 결과 무시
     setDwBusy(false)
+    setDwPrompt(false)
     setForm(f => ({ ...f, name: p.name, birth: birth6 }))
     setDwPicked(p)
     setDwResults(null)
@@ -255,14 +261,14 @@ export default function Dashboard() {
           <div style={styles.inlineRow}>
             <div style={{ flex: 2 }}>
               <label style={styles.label}>
-                이름 {dwPicked && <span style={styles.dwBadge}>덴트웹{dwPicked.chart ? ` #${dwPicked.chart}` : ''}</span>}
+                이름 {dwPicked && <span style={styles.dwBadge} title={dwVia === 'direct' ? '병원 서버에서 직접 불러옴' : '클라우드 경유로 불러옴'}>덴트웹{dwPicked.chart ? ` #${dwPicked.chart}` : ''}</span>}
               </label>
               <div style={styles.dwRow}>
                 <input
                   value={form.name}
                   onChange={e => {
                     setForm({ ...form, name: e.target.value })
-                    if (dwPicked || dwResults || dwError || dwBusy) { dwSeq.current++; setDwBusy(false); setDwPicked(null); setDwResults(null); setDwError('') }
+                    if (dwPicked || dwResults || dwError || dwBusy) { dwSeq.current++; setDwBusy(false); setDwPrompt(false); setDwPicked(null); setDwResults(null); setDwError('') }
                   }}
                   onKeyDown={e => { if (e.key === 'Enter' && !e.nativeEvent.isComposing) { e.preventDefault(); handleDentwebSearch() } }}
                   style={{ ...styles.input, flex: 1, minWidth: 0 }}
@@ -307,6 +313,12 @@ export default function Dashboard() {
             </div>
           </div>
 
+          {dwPrompt && dwBusy && (
+            <div style={styles.dwPrompt}>
+              처음 한 번만: 브라우저 주소창 쪽에 뜬 <strong>로컬 네트워크 접근</strong> 권한 창에서 <strong>허용</strong>을 눌러 주세요. (병원 안 덴트웹 서버에 바로 연결하는 권한)
+            </div>
+          )}
+
           {(dwResults || dwError) && (
             <div style={styles.dwPanel}>
               {dwError && <div style={styles.dwMsg}>{dwError}</div>}
@@ -316,7 +328,7 @@ export default function Dashboard() {
               {dwResults && dwResults.length > 0 && (
                 <>
                   <div style={styles.dwHead}>
-                    <span>덴트웹 {dwResults.length}명{dwResults.length >= 30 ? ' (30명까지만 — 이름을 더 정확히)' : ''} · 최근 내원 순 · 눌러서 불러오기</span>
+                    <span>덴트웹 {dwResults.length}명{dwResults.length >= 30 ? ' (30명까지만 — 이름을 더 정확히)' : ''} · 최근 내원 순 · 눌러서 불러오기 · {dwVia === 'direct' ? '병원 서버 직접' : '클라우드 경유'}</span>
                     <button type="button" onClick={() => setDwResults(null)} style={styles.dwClose}>닫기</button>
                   </div>
                   <div style={styles.dwList}>
@@ -541,6 +553,7 @@ const styles = {
   dwList: { display: 'flex', flexDirection: 'column', gap: '4px', maxHeight: '260px', overflowY: 'auto' },
   dwItem: { display: 'flex', gap: '12px', alignItems: 'baseline', flexWrap: 'wrap', textAlign: 'left', padding: '8px 10px', background: '#fff', border: '1px solid #e5e7eb', borderRadius: '8px', fontSize: '14px', cursor: 'pointer', color: '#1f2937' },
   dwSub: { fontSize: '12px', color: '#6b7280' },
+  dwPrompt: { background: '#fffbeb', border: '1px solid #fcd34d', color: '#92400e', borderRadius: '10px', padding: '10px 12px', fontSize: '13px', lineHeight: 1.6, marginTop: '-8px', marginBottom: '12px' },
   dwMsg: { fontSize: '13px', color: '#92400e', lineHeight: 1.6 },
   autoBadge: { background: '#ecfdf5', color: '#047857', fontSize: '10px', padding: '2px 6px', borderRadius: '4px', fontWeight: 500 },
   error: { background: '#fef2f2', color: '#991b1b', padding: '10px 12px', borderRadius: '8px', fontSize: '13px', marginBottom: '12px' },

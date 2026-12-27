@@ -1,11 +1,52 @@
-// 덴트웹 환자 찾기 — Edge Function dentweb-lookup 경유 (병원 안 PC 에서만 됨).
-// 구조 설명 = supabase/functions/dentweb-lookup/index.ts 첫머리.
+// 덴트웹 환자 찾기.
+//
+// 1순위 = 병원 서버에 직접 (2026-12-27~): 브라우저 → http://192.168.0.189:8767/api/search (ortho-calc, 읽기 전용, 내부망만).
+//   https 화면에서 내부망 http 로 가는 요청은 크롬의 「로컬 네트워크 접근」 허용(PC 마다 처음 한 번)이 있어야 열린다.
+//   환자 정보가 병원 밖으로 나가지 않는다.
+// 2순위 = 클라우드 경유 (직접이 안 될 때만): Edge Function dentweb-lookup → 본진 → 같은 병원 서버.
+//   구조 설명 = supabase/functions/dentweb-lookup/index.ts 첫머리. 직접 연결이 실제 PC 에서 확인되면 없앤다.
 
+const DIRECT_URL = 'http://192.168.0.189:8767/api/search'
 const FN_URL = `${import.meta.env.VITE_SUPABASE_URL}/functions/v1/dentweb-lookup`
 const KEY = import.meta.env.VITE_SUPABASE_ANON_KEY
 
-/** 이름(2글자 이상) 또는 덴트웹 차트번호로 찾기 → [{chart,name,birth(YYYYMMDD),sex,doctor,lastVisit}] */
-export async function searchDentweb(q) {
+let directFailedAt = 0 // 직접 연결이 막힌 시각 — 10분 동안은 바로 2순위로 (병원 밖에서 매번 기다리지 않게)
+
+/** 크롬 「로컬 네트워크 접근」 권한 상태: 'granted' | 'prompt' | 'denied' | 'unknown' */
+async function localNetworkPermission() {
+  for (const name of ['local-network-access', 'local-network']) {
+    try {
+      const st = await navigator.permissions.query({ name })
+      return st.state
+    } catch { /* 이 이름을 모르는 브라우저 */ }
+  }
+  return 'unknown'
+}
+
+function shape(p) {
+  return {
+    chart: String(p.chart || ''), name: String(p.name || ''), birth: String(p.birth || ''),
+    sex: p.sex || '', doctor: String(p.doctor || ''), lastVisit: String(p.lastVisit || ''),
+  }
+}
+
+async function searchDirect(q, onPrompt) {
+  const perm = await localNetworkPermission()
+  if (perm === 'denied') throw new Error('denied')
+  if (perm === 'prompt' && onPrompt) onPrompt()
+  // 허용 창이 떠 있으면 사람이 누를 때까지 기다려야 하므로 넉넉히
+  const wait = perm === 'prompt' ? 60000 : perm === 'granted' ? 6000 : 10000
+  const res = await fetch(`${DIRECT_URL}?q=${encodeURIComponent(q)}`, {
+    cache: 'no-store',
+    targetAddressSpace: 'local', // 크롬: 내부망 http 요청임을 밝혀 혼합 콘텐츠 차단 대신 허용 창으로
+    signal: AbortSignal.timeout(wait),
+  })
+  const body = await res.json().catch(() => null)
+  if (!res.ok || !body || !Array.isArray(body.patients)) throw new Error((body && body.error) || `병원 서버 ${res.status}`)
+  return body.patients.map(shape)
+}
+
+async function searchCloud(q) {
   let res
   try {
     res = await fetch(FN_URL, {
@@ -21,6 +62,23 @@ export async function searchDentweb(q) {
   const body = await res.json().catch(() => ({}))
   if (!res.ok) throw new Error(body.error || `덴트웹 찾기 실패 (${res.status})`)
   return Array.isArray(body.patients) ? body.patients : []
+}
+
+/**
+ * 이름(2글자 이상) 또는 덴트웹 차트번호로 찾기.
+ * → { patients: [{chart,name,birth(YYYYMMDD),sex,doctor,lastVisit}], via: 'direct' | 'cloud' }
+ * onPrompt: 크롬 허용 창이 뜰 때 한 번 불린다 (화면 안내용)
+ */
+export async function searchDentweb(q, { onPrompt } = {}) {
+  if (Date.now() - directFailedAt > 10 * 60_000) {
+    try {
+      return { patients: await searchDirect(q, onPrompt), via: 'direct' }
+    } catch (e) {
+      directFailedAt = Date.now()
+      console.info('덴트웹 직접 연결 안 됨 → 클라우드 경유:', e?.message || e)
+    }
+  }
+  return { patients: await searchCloud(q), via: 'cloud' }
 }
 
 /** YYYYMMDD → YYYY.MM.DD (모양이 다르면 그대로) */
