@@ -1,0 +1,9 @@
+{
+  "name": "dentweb-bridge",
+  "private": true,
+  "type": "module",
+  "description": "모바일진단서 덴트웹 환자 찾기 — 본진 연결 프로그램",
+  "dependencies": {
+    "@supabase/supabase-js": "^2.103.0"
+  }
+}

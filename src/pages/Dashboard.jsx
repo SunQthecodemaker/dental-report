@@ -5,6 +5,7 @@ import { createPatient, listReports, deleteReport, isOtherPcEditing, isLockStale
 import { findAvailableChartNumber, makeBaseChartNumber, isChartNumberTaken, normalizeBirth } from '../lib/chartNumber'
 import { getSessionId, getPcName, setPcName, getPcLabel } from '../lib/session'
 import { getStepStatuses, STATUS_TONE, describeProgress, getNextStep } from '../lib/progress'
+import { searchDentweb, fmtYmd, ageOf } from '../lib/dentweb'
 
 export default function Dashboard() {
   const navigate = useNavigate()
@@ -26,6 +27,46 @@ export default function Dashboard() {
   const [creating, setCreating] = useState(false)
   const [chartLookup, setChartLookup] = useState(false)
   const [formError, setFormError] = useState('')
+
+  // 덴트웹 환자 찾기 (병원 안 PC 에서만 됨 — lib/dentweb.js)
+  const [dwBusy, setDwBusy] = useState(false)
+  const [dwResults, setDwResults] = useState(null) // null = 안 찾음, [] = 결과 없음
+  const [dwError, setDwError] = useState('')
+  const [dwPicked, setDwPicked] = useState(null)   // 불러온 덴트웹 환자 (표시용)
+  const dwSeq = useRef(0)
+
+  async function handleDentwebSearch() {
+    const q = form.name.replace(/\s/g, '')
+    setDwError('')
+    if (q.length < 2) { setDwError('이름을 2글자 이상 입력하고 찾아 주세요.'); setDwResults(null); return }
+    const seq = ++dwSeq.current
+    setDwBusy(true)
+    try {
+      const rows = await searchDentweb(q)
+      if (seq !== dwSeq.current) return
+      // 이름이 딱 맞는 환자가 한 명뿐이면 바로 불러온다
+      const exact = rows.filter(r => r.name === q)
+      if (rows.length === 1 && exact.length === 1) { pickDentweb(exact[0]); return }
+      setDwResults(rows)
+    } catch (err) {
+      if (seq !== dwSeq.current) return
+      setDwResults(null)
+      setDwError(err.message || '덴트웹 찾기 실패')
+    } finally {
+      if (seq === dwSeq.current) setDwBusy(false)
+    }
+  }
+
+  function pickDentweb(p) {
+    const birth6 = /^\d{8}$/.test(p.birth) ? p.birth.slice(2) : ''
+    setChartManual(false)
+    dwSeq.current++ // 늦게 오는 이전 찾기 결과 무시
+    setDwBusy(false)
+    setForm(f => ({ ...f, name: p.name, birth: birth6 }))
+    setDwPicked(p)
+    setDwResults(null)
+    setDwError(birth6 ? '' : '덴트웹에 생년월일이 없어 직접 입력해야 합니다.')
+  }
 
   const [pcName, setPcNameState] = useState(getPcName())
   const [pcEditOpen, setPcEditOpen] = useState(false)
@@ -136,6 +177,7 @@ export default function Dashboard() {
       })
       setForm({ name: '', birth: '', chartNumber: '', cc: '', consultDate: todayYMD() })
       setChartManual(false)
+      dwSeq.current++; setDwBusy(false); setDwPicked(null); setDwResults(null); setDwError('')
       reload()
     } catch (err) {
       setFormError(err.message || '등록 실패')
@@ -212,14 +254,25 @@ export default function Dashboard() {
 
           <div style={styles.inlineRow}>
             <div style={{ flex: 2 }}>
-              <label style={styles.label}>이름</label>
-              <input
-                value={form.name}
-                onChange={e => setForm({ ...form, name: e.target.value })}
-                style={styles.input}
-                placeholder="홍길동"
-                autoFocus
-              />
+              <label style={styles.label}>
+                이름 {dwPicked && <span style={styles.dwBadge}>덴트웹{dwPicked.chart ? ` #${dwPicked.chart}` : ''}</span>}
+              </label>
+              <div style={styles.dwRow}>
+                <input
+                  value={form.name}
+                  onChange={e => {
+                    setForm({ ...form, name: e.target.value })
+                    if (dwPicked || dwResults || dwError || dwBusy) { dwSeq.current++; setDwBusy(false); setDwPicked(null); setDwResults(null); setDwError('') }
+                  }}
+                  onKeyDown={e => { if (e.key === 'Enter' && !e.nativeEvent.isComposing) { e.preventDefault(); handleDentwebSearch() } }}
+                  style={{ ...styles.input, flex: 1, minWidth: 0 }}
+                  placeholder="이름 입력 후 Enter"
+                  autoFocus
+                />
+                <button type="button" onClick={handleDentwebSearch} disabled={dwBusy} style={styles.dwBtn} title="덴트웹에서 이름으로 찾아 이름·생년월일을 채웁니다">
+                  {dwBusy ? '찾는 중…' : '덴트웹 찾기'}
+                </button>
+              </div>
             </div>
             <div style={{ flex: 1 }}>
               <label style={styles.label}>생년월일</label>
@@ -253,6 +306,37 @@ export default function Dashboard() {
               />
             </div>
           </div>
+
+          {(dwResults || dwError) && (
+            <div style={styles.dwPanel}>
+              {dwError && <div style={styles.dwMsg}>{dwError}</div>}
+              {dwResults && dwResults.length === 0 && (
+                <div style={styles.dwMsg}>덴트웹에 「{form.name.trim()}」(으)로 시작하는 환자가 없습니다. 직접 입력해 주세요.</div>
+              )}
+              {dwResults && dwResults.length > 0 && (
+                <>
+                  <div style={styles.dwHead}>
+                    <span>덴트웹 {dwResults.length}명{dwResults.length >= 30 ? ' (30명까지만 — 이름을 더 정확히)' : ''} · 최근 내원 순 · 눌러서 불러오기</span>
+                    <button type="button" onClick={() => setDwResults(null)} style={styles.dwClose}>닫기</button>
+                  </div>
+                  <div style={styles.dwList}>
+                    {dwResults.map((p, i) => {
+                      const age = ageOf(p.birth)
+                      return (
+                        <button type="button" key={`${p.chart}-${i}`} onClick={() => pickDentweb(p)} style={styles.dwItem}>
+                          <strong style={{ minWidth: '64px' }}>{p.name}</strong>
+                          <span>{fmtYmd(p.birth) || '생일 없음'}{age != null ? ` (${age}세)` : ''} · {p.sex}</span>
+                          <span style={styles.dwSub}>
+                            {p.chart ? `#${p.chart}` : ''}{p.lastVisit ? ` · 최근 내원 ${fmtYmd(p.lastVisit)}` : ''}{p.doctor ? ` · 담당 ${p.doctor}` : ''}
+                          </span>
+                        </button>
+                      )
+                    })}
+                  </div>
+                </>
+              )}
+            </div>
+          )}
 
           <div style={styles.ccGroup}>
             <label style={styles.label}>주호소 (C.C)</label>
@@ -448,6 +532,16 @@ const styles = {
   ccTextarea: { width: '100%', padding: '14px 16px', border: '1px solid #d1d5db', borderRadius: '10px', fontSize: '15px', boxSizing: 'border-box', resize: 'vertical', fontFamily: 'inherit', lineHeight: 1.6, minHeight: '220px' },
   label: { display: 'flex', alignItems: 'center', gap: '8px', fontSize: '13px', fontWeight: 600, color: '#374151', marginBottom: '6px' },
   input: { width: '100%', padding: '10px 12px', border: '1px solid #d1d5db', borderRadius: '8px', fontSize: '14px', boxSizing: 'border-box' },
+  dwRow: { display: 'flex', gap: '6px' },
+  dwBtn: { padding: '0 12px', background: '#1f2937', color: '#fff', border: 'none', borderRadius: '8px', fontSize: '13px', fontWeight: 600, cursor: 'pointer', whiteSpace: 'nowrap' },
+  dwBadge: { background: '#eff6ff', color: '#1d4ed8', fontSize: '10px', padding: '2px 6px', borderRadius: '4px', fontWeight: 500 },
+  dwPanel: { border: '1px solid #d1d5db', borderRadius: '10px', padding: '10px 12px', marginTop: '-8px', marginBottom: '20px', background: '#f9fafb' },
+  dwHead: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '12px', color: '#6b7280', marginBottom: '8px' },
+  dwClose: { background: 'none', border: 'none', color: '#6b7280', fontSize: '12px', cursor: 'pointer', textDecoration: 'underline' },
+  dwList: { display: 'flex', flexDirection: 'column', gap: '4px', maxHeight: '260px', overflowY: 'auto' },
+  dwItem: { display: 'flex', gap: '12px', alignItems: 'baseline', flexWrap: 'wrap', textAlign: 'left', padding: '8px 10px', background: '#fff', border: '1px solid #e5e7eb', borderRadius: '8px', fontSize: '14px', cursor: 'pointer', color: '#1f2937' },
+  dwSub: { fontSize: '12px', color: '#6b7280' },
+  dwMsg: { fontSize: '13px', color: '#92400e', lineHeight: 1.6 },
   autoBadge: { background: '#ecfdf5', color: '#047857', fontSize: '10px', padding: '2px 6px', borderRadius: '4px', fontWeight: 500 },
   error: { background: '#fef2f2', color: '#991b1b', padding: '10px 12px', borderRadius: '8px', fontSize: '13px', marginBottom: '12px' },
   primaryBtn: { width: '100%', padding: '16px 20px', background: '#b5976a', color: '#fff', border: 'none', borderRadius: '10px', fontSize: '16px', fontWeight: 700, cursor: 'pointer', marginTop: '8px' },
