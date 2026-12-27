@@ -86,6 +86,19 @@ AI 출력 품질을 고치려면 워커가 아니라 `gemini.js` 의 프롬프�
 (텍스트는 `gemini.js` 의 `aiJson()`, 사진 캡션은 `generateImageCaption()` 이 1280px JPEG 로 줄여 payload.image 로 보냄).
 장애 알림 = 디스코드 #자동화작업 (헤르메스 브릿지 `pc-call-lord --post`).
 
+### 덴트웹 환자 찾기 (등록 화면, 2026-12-27)
+
+```
+화면 lib/dentweb.js → Edge Function dentweb-lookup → 표 dentweb_lookups (RLS·정책 없음, 응답 뒤 삭제)
+   ↓ Realtime
+본진(병원 LAN NAS) ~/apps/dentweb-bridge (소스 bonjin-dentweb/, cron 2분 start.sh)
+   ↓ 병원 서버 ortho-calc http://192.168.0.189:8767/api/search (읽기 전용)
+```
+
+- 앱 주소(github.io·localhost:5173/4173)와 **병원 공인 IP** 에서 온 요청만 받는다. 병원 IP = 본진 heartbeat(5분) 의 IP.
+- 병원 밖에서는 「병원 안 PC 에서만」 안내 → 직접 입력. 본진이 꺼져 있으면 「연결 프로그램 응답 없음」.
+- 함수 소스 = `supabase/functions/dentweb-lookup/` (배포는 Supabase MCP/CLI, verify_jwt=false).
+
 ---
 
 ## 도메인 규칙 — 실수하기 쉬운 것들
