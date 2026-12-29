@@ -3,7 +3,6 @@ import { useParams } from 'react-router-dom'
 import { supabase } from '../lib/supabase'
 import BrochurePreview from '../components/BrochurePreview'
 import { migrateToNewFormat } from '../lib/gemini'
-import { loadTreatmentCases, loadStrengthCards } from '../lib/library'
 import { loadCasesFromSheet } from '../lib/caseSheet'
 
 export const REPORT_NOT_FOUND = '상담 리포트를 찾을 수 없습니다.'
@@ -42,15 +41,13 @@ export default function ReportView() {
 
   const loadReport = async () => {
     try {
-      const { data, error: fetchError } = await supabase
-        .from('dental_reports')
-        .select('*')
-        .eq('id', reportId)
-        .single()
+      // 환자(로그인 없음) 화면: 표를 직접 읽지 않고 함수로 — 만료 안 된 진단서의 환자용 칸만 온다
+      const { data, error: fetchError } = await supabase.rpc('get_patient_report', { p_id: reportId })
 
       if (fetchError) throw fetchError
+      if (!data) throw new Error('not found')
 
-      if (new Date(data.expires_at) < new Date()) {
+      if (data.expired) {
         setError('열람 기간(90일)이 지나 더 이상 볼 수 없습니다. 치과로 문의해 주세요.')
         return
       }
@@ -62,12 +59,10 @@ export default function ReportView() {
       const strengthIds = Array.isArray(data.selected_strength_ids) ? data.selected_strength_ids : []
       if (caseIds.length || strengthIds.length) {
         // 케이스 정본은 구글시트(Editor 가 고를 때 쓰는 것과 같은 출처).
-        // clinic_settings.treatment_cases 는 시트 도입 전 저장된 진단서 호환용으로만 합친다.
-        const [sheetCases, legacyCases, allStrengths] = await Promise.all([
-          caseIds.length ? loadCasesFromSheet() : Promise.resolve([]),
-          caseIds.length ? loadTreatmentCases() : Promise.resolve([]),
-          strengthIds.length ? loadStrengthCards() : Promise.resolve([]),
-        ])
+        // 시트 도입 전 저장된 진단서 호환용 케이스와 장점 카드는 함수가 고른 것만 같이 준다.
+        const sheetCases = caseIds.length ? await loadCasesFromSheet() : []
+        const legacyCases = Array.isArray(data.legacy_cases) ? data.legacy_cases : []
+        const allStrengths = Array.isArray(data.strengths) ? data.strengths : []
         const caseMap = new Map([...legacyCases, ...sheetCases].map(c => [c.id, c]))
         const strengthMap = new Map(allStrengths.map(c => [c.id, c]))
         setSelectedCases(caseIds.map(id => caseMap.get(id)).filter(Boolean))

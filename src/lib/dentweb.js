@@ -1,3 +1,4 @@
+import { supabase } from './supabase'
 // 덴트웹 환자 찾기.
 //
 // 1순위 = 병원 서버에 직접 (2026-12-27~): 브라우저 → http://192.168.0.189:8767/api/search (ortho-calc, 읽기 전용, 내부망만).
@@ -47,12 +48,15 @@ async function searchDirect(q, onPrompt) {
 }
 
 async function searchCloud(q) {
+  // 함수가 허락된 직원 로그인인지 확인한다 — 로그인 토큰을 Authorization 에 싣는다
+  const { data: { session } } = await supabase.auth.getSession()
+  if (!session) throw new Error('로그인이 필요합니다. 다시 로그인해 주세요.')
   let res
   try {
     res = await fetch(FN_URL, {
       method: 'POST',
       // 새 publishable 키는 JWT 가 아니라 apikey 헤더로만 보낸다
-      headers: { apikey: KEY, 'content-type': 'application/json' },
+      headers: { apikey: KEY, authorization: `Bearer ${session.access_token}`, 'content-type': 'application/json' },
       body: JSON.stringify({ action: 'search', q }),
       signal: AbortSignal.timeout(15000),
     })

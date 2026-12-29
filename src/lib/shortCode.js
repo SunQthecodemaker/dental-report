@@ -61,8 +61,8 @@ export function shortLink(code) {
 
 /** short_code → 진단서 id. 없으면 null. */
 export async function resolveShortCode(code) {
-  const { data, error } = await supabase
-    .from('dental_reports').select('id').eq('short_code', code).maybeSingle()
+  // 환자(로그인 없음)도 쓰므로 표 대신 함수로 — 코드에 맞는 id 하나만 돌려준다
+  const { data, error } = await supabase.rpc('resolve_short_code', { p_code: code })
   if (error) throw error
-  return data?.id || null
+  return data || null
 }

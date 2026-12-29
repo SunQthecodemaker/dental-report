@@ -113,6 +113,15 @@ Deno.serve(async (req) => {
     if (origin && !ALLOWED_ORIGINS.has(origin)) return json({ error: "허용되지 않은 화면" }, 403);
     if (!ip || rateLimited(ip)) return json({ error: "잠시 후 다시 찾아 주세요." }, 429);
 
+    // 허락된 직원 로그인만 (2026-12-29 추가 — 병원 IP·앱 주소 제한에 더해)
+    const token = (req.headers.get("authorization") || "").replace(/^Bearer\s+/i, "");
+    if (!token) return json({ error: "로그인이 필요합니다.", code: "login" }, 401);
+    const { data: u, error: uErr } = await db.auth.getUser(token);
+    if (uErr || !u?.user) return json({ error: "로그인이 필요합니다.", code: "login" }, 401);
+    const { data: staff, error: sErr } = await db.from("dental_staff").select("user_id").eq("user_id", u.user.id).maybeSingle();
+    if (sErr) throw sErr;
+    if (!staff) return json({ error: "허락되지 않은 계정입니다.", code: "denied" }, 403);
+
     const q = cleanQuery(body?.q);
     if (!q) return json({ error: "이름 2글자 이상 또는 덴트웹 차트번호를 입력하세요." }, 400);
 
