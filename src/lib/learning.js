@@ -267,15 +267,17 @@ ${logsBlock}
 //   - 고친 문장이라도 부위·치아·치료 낱말이 새로 생긴 쌍은 뺀다 (사실을 보탠 수정)
 //   - 표준 4섹션만 비교한다 (제목이 바뀐 섹션은 삭제로 오인하지 않게 건너뜀)
 //   - 리포트마다 가장 늦은 저장본만 쓴다 (중간 저장 중복 방지)
-//   - 종합 안내를 「맞춤 안내」(personalNote) 문장으로 갈아 끼운 경우는 「삭제」가 아니라
-//     단락 교체로 보여 준다. 맞춤 안내도 AI 가 쓴 글이라 새 사실이 섞일 걱정이 없다.
+//   - 종합 안내를 새로 쓴 경우는 「삭제」가 아니라 고쳐 쓴 단락 그대로 보여 준다.
+//     맞춤 안내(personalNote)에서 옮긴 글이거나, 새 사실을 보태지 않은 글만 쓴다.
 //   - 여러 계획 중 일부를 지운 것은 환자가 고른 결과이지 문체 수정이 아니므로 뺀다.
 // ───────────────────────────────────────────
 
 const EXAMPLE_REPORTS = 15      // 최근 리포트 몇 개에서 뽑을지
-const EXAMPLE_FETCH_ROWS = 60   // 리포트별 최신본을 고르기 위해 읽을 로그 행 수
+const EXAMPLE_FETCH_ROWS = 120   // 리포트별 최신본을 고르기 위해 읽을 로그 행 수
 const EXAMPLE_MAX_PAIRS = 40    // 프롬프트에 넣을 최대 문장 쌍
 const EXAMPLE_MAX_CHARS = 6000  // 블록 전체 글자 상한 (머리말 포함)
+const SUMMARY_MAX = 6           // 종합 안내를 새로 쓴 사례는 드물어서 더 오래된 리포트까지 따로 모은다
+const SUMMARY_MAX_CHARS = 5000  // 종합 안내 사례의 글자 상한 (위 상한과 별도)
 const EXAMPLE_TIMEOUT_MS = 5000 // 사례 조회가 늦으면 사례 없이 작성
 const SENT_MAX = 220            // 문장 하나 최대 글자
 const STD_SECTIONS = ['구외 소견', '구내 소견', '치료 계획', '종합 안내']
@@ -384,12 +386,15 @@ export function extractEditedSentencePairs(draftHtml, editedHtml, personalNote =
     const editS = b.get(section)
     const removed = multisetMinus(draftS, editS)
     const added = multisetMinus(editS, draftS)
-    if (section === '종합 안내' && removed.length && noteS.length) {
-      const fromNote = added.filter(e => noteS.some(n => similarity(n, e) >= 0.8))
-      if (fromNote.length >= 2) {
-        pairs.push({ section, kind: 'replaced', draft: clipPara(draftS.join(' ')), edited: clipPara(fromNote.join(' ')) })
-        continue
+    // 종합 안내에서 두 문장 이상 새로 썼으면 「삭제」가 아니라 단락을 고쳐 쓴 것
+    if (section === '종합 안내' && removed.length && added.length >= 2) {
+      const fromNote = added.every(e => noteS.some(n => similarity(n, e) >= 0.8))
+      const before = draftS.join(' '), after = editS.join(' ')
+      // 상담자가 직접 쓴 글에 새 사실이 섞였으면 사례로 쓰지 않는다
+      if (fromNote || !addsFacts([...b.values()].flat().filter(s => !added.includes(s)).concat(draftS).join(' '), after)) {
+        pairs.push({ section, kind: 'replaced', draft: clipPara(before), edited: clipPara(after) })
       }
+      continue
     }
     const planCount = (list) => list.filter(s => PLAN_HEAD.test(s)).length
     const plansDropped = section === '치료 계획' && planCount(draftS) > planCount(editS)
@@ -443,7 +448,6 @@ export async function buildEditExamplesBlock() {
       if (seen.has(key)) continue
       seen.add(key)
       latest.push(row)
-      if (latest.length >= EXAMPLE_REPORTS) break
     }
 
     const header = `\n\n═══════════════════════════════════
@@ -458,12 +462,11 @@ export async function buildEditExamplesBlock() {
     const lines = []
     let chars = header.length
     outer:
-    for (const row of latest) {
+    for (const row of latest.slice(0, EXAMPLE_REPORTS)) {
       for (const p of extractEditedSentencePairs(row.draft_body, row.edited_body, row.report?.note)) {
+        if (p.kind === 'replaced') continue // 아래에서 따로 모은다
         const line = p.kind === 'changed'
           ? `- (${p.section}) 초안: ${p.draft}\n  → 수정: ${p.edited}`
-          : p.kind === 'replaced'
-          ? `- (${p.section}) 단락을 통째로 바꿈. 초안: ${p.draft}\n  → 수정: ${p.edited}`
           : p.kind === 'removed'
             ? `- (${p.section}) 초안: ${p.draft}\n  → (삭제함)`
             : `- (${p.section}) 섹션 전체를 삭제함`
@@ -471,6 +474,17 @@ export async function buildEditExamplesBlock() {
         lines.push(line)
         chars += line.length + 1
       }
+    }
+    let summaries = 0, summaryChars = 0
+    for (const row of latest) {
+      if (summaries >= SUMMARY_MAX) break
+      const p = extractEditedSentencePairs(row.draft_body, row.edited_body, row.report?.note).find(x => x.kind === 'replaced')
+      if (!p) continue
+      const line = `- (${p.section}) 단락을 고쳐 씀. 초안: ${p.draft}\n  → 수정: ${p.edited}`
+      if (summaryChars + line.length > SUMMARY_MAX_CHARS) break
+      lines.push(line)
+      summaries++
+      summaryChars += line.length
     }
     if (lines.length === 0) return ''
     return header + lines.join('\n')
