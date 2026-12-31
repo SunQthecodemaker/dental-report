@@ -267,6 +267,9 @@ ${logsBlock}
 //   - 고친 문장이라도 부위·치아·치료 낱말이 새로 생긴 쌍은 뺀다 (사실을 보탠 수정)
 //   - 표준 4섹션만 비교한다 (제목이 바뀐 섹션은 삭제로 오인하지 않게 건너뜀)
 //   - 리포트마다 가장 늦은 저장본만 쓴다 (중간 저장 중복 방지)
+//   - 종합 안내를 「맞춤 안내」(personalNote) 문장으로 갈아 끼운 경우는 「삭제」가 아니라
+//     단락 교체로 보여 준다. 맞춤 안내도 AI 가 쓴 글이라 새 사실이 섞일 걱정이 없다.
+//   - 여러 계획 중 일부를 지운 것은 환자가 고른 결과이지 문체 수정이 아니므로 뺀다.
 // ───────────────────────────────────────────
 
 const EXAMPLE_REPORTS = 15      // 최근 리포트 몇 개에서 뽑을지
@@ -350,8 +353,15 @@ const addsFacts = (draft, edited) => {
 const bare = (s) => s.replace(/[\s.,·]/g, '')
 const clip = (s) => (s.length > SENT_MAX ? s.slice(0, SENT_MAX) + '…' : s)
 
-/** 초안·수정본 → [{ section, kind:'changed'|'removed', draft, edited }] */
-export function extractEditedSentencePairs(draftHtml, editedHtml) {
+const PLAN_HEAD = /^계획\s*\[?\d*\]?\s*[:：]/
+const PARA_MAX = 500            // 단락 교체 사례 한쪽의 최대 글자
+const clipPara = (s) => (s.length > PARA_MAX ? s.slice(0, PARA_MAX) + '…' : s)
+
+/**
+ * 초안·수정본 → [{ section, kind:'changed'|'removed'|'replaced'|'sectionRemoved', draft, edited }]
+ * personalNote 를 주면 종합 안내가 그 문장들로 교체됐는지도 본다.
+ */
+export function extractEditedSentencePairs(draftHtml, editedHtml, personalNote = '') {
   let a, b
   try {
     a = sentencesBySection(draftHtml)
@@ -360,18 +370,32 @@ export function extractEditedSentencePairs(draftHtml, editedHtml) {
     return []
   }
   const pairs = []
+  const editedAll = new Set([...b.values()].flat())
+  const noteS = normalize(personalNote).split(/(?<=[.?!])\s+/).filter(Boolean)
   for (const section of STD_SECTIONS) {
     const draftS = a.get(section) || []
     // 수정본에서 섹션이 통째로 사라졌으면 「섹션 삭제」 한 줄로만 (문장별 삭제로 늘어놓지 않음)
     if (!b.has(section)) {
+      // 제목만 풀려 문장이 다른 섹션에 붙어 있으면 삭제가 아니다
+      if (draftS.some(s => editedAll.has(s))) continue
       if (draftS.length) pairs.push({ section, kind: 'sectionRemoved', draft: '', edited: '' })
       continue
     }
     const editS = b.get(section)
     const removed = multisetMinus(draftS, editS)
     const added = multisetMinus(editS, draftS)
+    if (section === '종합 안내' && removed.length && noteS.length) {
+      const fromNote = added.filter(e => noteS.some(n => similarity(n, e) >= 0.8))
+      if (fromNote.length >= 2) {
+        pairs.push({ section, kind: 'replaced', draft: clipPara(draftS.join(' ')), edited: clipPara(fromNote.join(' ')) })
+        continue
+      }
+    }
+    const planCount = (list) => list.filter(s => PLAN_HEAD.test(s)).length
+    const plansDropped = section === '치료 계획' && planCount(draftS) > planCount(editS)
     const used = new Set()
     for (const d of removed) {
+      if (plansDropped && PLAN_HEAD.test(d)) continue
       let best = -1, bestScore = 0, second = 0
       added.forEach((e, i) => {
         if (used.has(i)) return
@@ -386,7 +410,7 @@ export function extractEditedSentencePairs(draftHtml, editedHtml) {
         if (bestScore - second < 0.1) continue        // 짝이 애매함
         if (addsFacts(d, e)) continue                 // 부위·치아·치료 낱말을 보탠 수정
         pairs.push({ section, kind: 'changed', draft: clip(d), edited: clip(e) })
-      } else {
+      } else if (!plansDropped) {
         pairs.push({ section, kind: 'removed', draft: clip(d), edited: '' })
       }
     }
@@ -404,7 +428,7 @@ export async function buildEditExamplesBlock() {
     const res = await withTimeout(
       supabase
         .from('edit_learning_logs')
-        .select('id, report_id, created_at, draft_body, edited_body')
+        .select('id, report_id, created_at, draft_body, edited_body, report:dental_reports(note:sections->>personalNote)')
         .order('created_at', { ascending: false })
         .order('id', { ascending: false })
         .limit(EXAMPLE_FETCH_ROWS),
@@ -435,9 +459,11 @@ export async function buildEditExamplesBlock() {
     let chars = header.length
     outer:
     for (const row of latest) {
-      for (const p of extractEditedSentencePairs(row.draft_body, row.edited_body)) {
+      for (const p of extractEditedSentencePairs(row.draft_body, row.edited_body, row.report?.note)) {
         const line = p.kind === 'changed'
           ? `- (${p.section}) 초안: ${p.draft}\n  → 수정: ${p.edited}`
+          : p.kind === 'replaced'
+          ? `- (${p.section}) 단락을 통째로 바꿈. 초안: ${p.draft}\n  → 수정: ${p.edited}`
           : p.kind === 'removed'
             ? `- (${p.section}) 초안: ${p.draft}\n  → (삭제함)`
             : `- (${p.section}) 섹션 전체를 삭제함`
