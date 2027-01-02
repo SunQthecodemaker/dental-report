@@ -55,6 +55,8 @@ dental-report 가 쓰는 테이블만 건드릴 것:
 | `ai_jobs` | AI 작업 큐 (브라우저 INSERT → VPS 워커가 처리) |
 | `charting_corrections`, `edit_learning_logs` | 학습용 수정 이력 |
 
+접근 규칙(2027-01-02 잠금): 표는 **로그인한 직원만** 읽고 쓴다(RLS `is_dental_staff()`·`is_staff()`, anon 권한 없음). 로그인 = 함수 `staff-login`(직원 앱 이름·비번 그대로), 사진함은 비공개라 서명 주소로 읽는다(`src/lib/photoUrls.js`). 환자·보호자 화면은 전용 DB 함수만 쓴다. 새 표를 만들면 RLS 와 직원 규칙을 같이 넣는다. 자세한 것·되돌리기 = 모바일진단서 `.claude/memory/knowledge/supabase-잠그기-20270102/`.
+
 `clinic_settings` 는 id 하나가 설정 묶음 하나다:
 `diagnosis_form_config`, `treatment_plan_config`, `staff_form_config`,
 `writing_guidelines`, `terminology`, `clinic_strengths`, `tone_rules_table`,
