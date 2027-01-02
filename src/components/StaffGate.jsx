@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { supabase } from '../lib/supabase'
+import { CACHE_KEY } from '../lib/photoUrls'
 
 // 직원 화면 관문. 환자·보호자 화면(/report, /r)은 거치지 않는다.
 // 직원 앱(연차)과 같은 이름·비밀번호로 로그인한다. 원장은 직원 앱처럼 이메일로. 로그인은 이 PC 가 기억한다.
@@ -64,7 +65,7 @@ export default function StaffGate({ children }) {
     } catch { setMsg('인터넷 연결을 확인하고 다시 해 주세요.') }
     finally { setBusy(false) }
   }
-  const logout = () => supabase.auth.signOut({ scope: 'local' }) // 이 PC 만
+  const logout = () => { localStorage.removeItem(CACHE_KEY); return supabase.auth.signOut({ scope: 'local' }) } // 이 PC 만
 
   if (state === 'loading') return <div style={s.wrap}><div style={s.note}>불러오는 중…</div></div>
   if (state === 'ok') return (

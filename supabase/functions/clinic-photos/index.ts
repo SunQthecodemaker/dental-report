@@ -26,7 +26,7 @@ Deno.serve(async (req) => {
     const paths = [...new Set([...JSON.stringify(data).matchAll(re)].map((m) => m[1]))].filter((p) => !p.includes("..")).slice(0, 300);
     if (!paths.length) return json({ urls: {} });
     const left = Math.floor((new Date(expires).getTime() - Date.now()) / 1000);
-    const { data: signed, error: e2 } = await admin.storage.from(bucket).createSignedUrls(paths, Math.max(60, Math.min(left, 24 * 3600)));
+    const { data: signed, error: e2 } = await admin.storage.from(bucket).createSignedUrls(paths, Math.max(1, Math.min(left, 24 * 3600)));
     if (e2) throw e2;
     return json({ urls: Object.fromEntries(signed.filter((s) => s.signedUrl && s.path).map((s) => [s.path, s.signedUrl])) });
   } catch (e) {

@@ -2,9 +2,9 @@
 // 화면에 보일 때만 기한 있는 서명 주소로 바꾼다. 읽기·저장이 모두 지나가는 fetch 한 곳에서 처리한다.
 const BUCKET = 'dental-reports'
 const ONE_ROW = /\/dental_reports\?.*\b(chart_number|id)=eq\./
-const SIGN_SEC = 7 * 24 * 3600
+const SIGN_SEC = 2 * 24 * 3600
 const KEEP_MS = 24 * 3600 * 1000   // 이만큼 이상 남은 주소는 다시 쓴다(브라우저 저장본 재사용 → 전송량 절약)
-const CACHE_KEY = 'dr-photo-urls'
+export const CACHE_KEY = 'dr-photo-urls'
 const SIGNED_RE = new RegExp(`https://[^"'\\s\\\\<>]+?/storage/v1/object/sign/${BUCKET}/([^?"'\\s\\\\<>]+)\\?token=[\\w.-]+`, 'g')
 const PUBLIC_RE = new RegExp(`https://[^"'\\s\\\\<>]+?/storage/v1/object/public/${BUCKET}/([^?"'\\s\\\\<>]+)`, 'g')
 
