@@ -8,7 +8,7 @@ const APP_NAME = '프라임에스 모바일 진단서'
 const LOGIN_URL = `${import.meta.env.VITE_SUPABASE_URL}/functions/v1/staff-login`
 const STAFF_APP = 'https://sunqthecodemaker.github.io/off-schedule-manager/'
 
-async function signIn(name, password, newPassword) {
+async function signIn(name, password) {
   if (name.includes('@')) {
     const { error } = await supabase.auth.signInWithPassword({ email: name.toLowerCase(), password })
     return error ? { error: '이메일 또는 비밀번호가 맞지 않습니다.' } : {}
@@ -16,10 +16,10 @@ async function signIn(name, password, newPassword) {
   const res = await fetch(LOGIN_URL, {
     method: 'POST',
     headers: { apikey: import.meta.env.VITE_SUPABASE_ANON_KEY, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ name, password, new_password: newPassword || undefined }),
+    body: JSON.stringify({ name, password, app: 'dental' }),
   })
   const body = await res.json().catch(() => ({}))
-  if (!body.session) return { error: body.error || '로그인하지 못했습니다. 잠시 뒤에 다시 해 주세요.', code: body.code }
+  if (!body.session) return { error: body.error || '로그인하지 못했습니다. 잠시 뒤에 다시 해 주세요.' }
   const { error } = await supabase.auth.setSession(body.session)
   return error ? { error: '로그인하지 못했습니다. 다시 해 주세요.' } : {}
 }
@@ -28,8 +28,6 @@ export default function StaffGate({ children }) {
   const [state, setState] = useState('loading') // loading | out | denied | ok
   const [name, setName] = useState('')
   const [pw, setPw] = useState('')
-  const [newPw, setNewPw] = useState('')
-  const [needNew, setNeedNew] = useState(false)
   const [msg, setMsg] = useState('')
   const [busy, setBusy] = useState(false)
   const seq = useRef(0) // 늦게 온 이전 확인 결과는 버린다
@@ -58,10 +56,9 @@ export default function StaffGate({ children }) {
     if (!name.trim() || !pw || busy) return
     setBusy(true); setMsg('')
     try {
-      const r = await signIn(name.trim(), pw, needNew ? newPw : '')
-      if (r.code === 'need_new_password') { setNeedNew(true); setMsg('처음 비밀번호(또는 메일로 받은 임시 비밀번호)입니다. 앞으로 쓸 새 비밀번호를 정해 주세요. 직원 앱 비밀번호도 같이 바뀝니다.') }
-      else if (r.error) setMsg(r.error)
-      else { setPw(''); setNewPw(''); setNeedNew(false) }
+      const r = await signIn(name.trim(), pw)
+      if (r.error) setMsg(r.error)
+      else setPw('')
     } catch { setMsg('인터넷 연결을 확인하고 다시 해 주세요.') }
     finally { setBusy(false) }
   }
@@ -85,11 +82,10 @@ export default function StaffGate({ children }) {
       <form onSubmit={login} style={s.box}>
         <div style={s.title}>{APP_NAME}</div>
         <div style={s.note}>직원 앱(연차)과 같은 이름·비밀번호로 로그인하세요.</div>
-        <input value={name} onChange={e => { setName(e.target.value); setNeedNew(false) }} placeholder="이름" autoComplete="username" style={s.input} autoFocus />
+        <input value={name} onChange={e => setName(e.target.value)} placeholder="이름" autoComplete="username" style={s.input} autoFocus />
         <input value={pw} onChange={e => setPw(e.target.value)} placeholder="비밀번호" type="password" autoComplete="current-password" style={s.input} />
-        {needNew && <input value={newPw} onChange={e => setNewPw(e.target.value)} placeholder="새 비밀번호 (6자 이상)" type="password" autoComplete="new-password" style={s.input} autoFocus />}
         {msg && <div style={s.err}>{msg}</div>}
-        <button type="submit" disabled={busy} style={s.btn}>{busy ? '확인 중…' : needNew ? '새 비밀번호로 로그인' : '로그인'}</button>
+        <button type="submit" disabled={busy} style={s.btn}>{busy ? '확인 중…' : '로그인'}</button>
         <div style={s.note}>이 PC 에서 한 번 로그인하면 계속 기억합니다. <a href={STAFF_APP} style={{ color: '#6b6b66' }}>비밀번호를 잊었을 때</a></div>
       </form>
     </div>
