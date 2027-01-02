@@ -116,11 +116,12 @@ Deno.serve(async (req) => {
     // 허락된 직원 로그인만 (2026-12-29 추가 — 병원 IP·앱 주소 제한에 더해)
     const token = (req.headers.get("authorization") || "").replace(/^Bearer\s+/i, "");
     if (!token) return json({ error: "로그인이 필요합니다.", code: "login" }, 401);
-    const { data: u, error: uErr } = await db.auth.getUser(token);
-    if (uErr || !u?.user) return json({ error: "로그인이 필요합니다.", code: "login" }, 401);
-    const { data: staff, error: sErr } = await db.from("dental_staff").select("user_id").eq("user_id", u.user.id).maybeSingle();
-    if (sErr) throw sErr;
-    if (!staff) return json({ error: "허락되지 않은 계정입니다.", code: "denied" }, 403);
+    // 부른 사람의 토큰으로 DB 규칙 함수에 묻는다 — 다니는 직원(임시·시험 계정 제외)만 true
+    const asUser = createClient(SUPABASE_URL, req.headers.get("apikey") || "", {
+      auth: { persistSession: false }, global: { headers: { Authorization: `Bearer ${token}` } },
+    });
+    const { data: staff, error: sErr } = await asUser.rpc("is_dental_staff");
+    if (sErr || staff !== true) return json({ error: "로그인이 필요합니다.", code: "login" }, 401);
 
     const q = cleanQuery(body?.q);
     if (!q) return json({ error: "이름 2글자 이상 또는 덴트웹 차트번호를 입력하세요." }, 400);

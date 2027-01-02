@@ -81,16 +81,16 @@ export const saveTreatmentCases = (items) => saveSetting(TREATMENT_CASES_KEY, it
 export const loadStrengthCards = () => loadSetting(STRENGTH_CARDS_KEY)
 export const saveStrengthCards = (items) => saveSetting(STRENGTH_CARDS_KEY, items)
 
-/** 라이브러리 사진 업로드 (Supabase Storage "dental-reports/library/{prefix}/") */
+/** 라이브러리 사진 업로드 (Supabase Storage "dental-library/library/{prefix}/" — 공개 보관함, 환자 사진은 넣지 않는다) */
 export async function uploadLibraryPhoto(original, prefix) {
   const file = await compressImage(original)
   const ext = (file.type.split('/')[1] || 'jpg').toLowerCase().replace('jpeg', 'jpg')
   const name = `library/${prefix}/${Date.now()}_${Math.random().toString(36).slice(2, 8)}.${ext}`
-  const { error } = await supabase.storage.from('dental-reports').upload(name, file, {
+  const { error } = await supabase.storage.from('dental-library').upload(name, file, {
     contentType: file.type, cacheControl: IMAGE_CACHE_CONTROL, upsert: false,
   })
   if (error) throw error
-  const { data } = supabase.storage.from('dental-reports').getPublicUrl(name)
+  const { data } = supabase.storage.from('dental-library').getPublicUrl(name)
   return data.publicUrl
 }
 

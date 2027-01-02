@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useParams } from 'react-router-dom'
 import { supabase } from '../lib/supabase'
+import { photoPaths, replacePhotos } from '../lib/photoUrls'
 import BrochurePreview from '../components/BrochurePreview'
 import { migrateToNewFormat } from '../lib/gemini'
 import { loadCasesFromSheet } from '../lib/caseSheet'
@@ -27,6 +28,16 @@ export function ReportNotice({ message }) {
   )
 }
 
+/** 비공개 보관함의 사진을 이 리포트 전용 기한 있는 주소로 바꾼다. 실패해도 글은 보여 준다. */
+async function withPhotos(data) {
+  const text = JSON.stringify(data)
+  if (data.expired || !photoPaths(text).length) return data
+  try {
+    const { data: r } = await supabase.functions.invoke('clinic-photos', { body: { app: 'dental', id: data.id } })
+    return r?.urls ? JSON.parse(replacePhotos(text, r.urls)) : data
+  } catch { return data }
+}
+
 export default function ReportView() {
   const { reportId } = useParams()
   const [report, setReport] = useState(null)
@@ -42,10 +53,11 @@ export default function ReportView() {
   const loadReport = async () => {
     try {
       // 환자(로그인 없음) 화면: 표를 직접 읽지 않고 함수로 — 만료 안 된 진단서의 환자용 칸만 온다
-      const { data, error: fetchError } = await supabase.rpc('get_patient_report', { p_id: reportId })
+      let { data, error: fetchError } = await supabase.rpc('get_patient_report', { p_id: reportId })
 
       if (fetchError) throw fetchError
       if (!data) throw new Error('not found')
+      data = await withPhotos({ ...data, id: reportId })
 
       if (data.expired) {
         setError('열람 기간(90일)이 지나 더 이상 볼 수 없습니다. 치과로 문의해 주세요.')

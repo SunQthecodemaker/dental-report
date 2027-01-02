@@ -12,6 +12,7 @@ import CaseStrengthSelector from '../components/CaseStrengthSelector'
 import { buildComposePrompt, postProcessComposeResult, getEmptyDraft, migrateToNewFormat, extractImagesBySection, reinsertImagesBySection, suggestTags } from '../lib/gemini'
 import { runJobWithFallback } from '../lib/aiJobs'
 import { saveEditLearningLog } from '../lib/learning'
+import { signPaths } from '../lib/photoUrls'
 import { supabase } from '../lib/supabase'
 import { compressImage, IMAGE_CACHE_CONTROL } from '../lib/imageCompress'
 import { loadClinicalFormConfig } from '../lib/formConfig'
@@ -333,8 +334,9 @@ export default function Editor() {
           const file = await compressImage(photo.file)
           const { error } = await supabase.storage.from('dental-reports').upload(fileName, file, { contentType: file.type, cacheControl: IMAGE_CACHE_CONTROL })
           if (error) throw error
-          const { data: urlData } = supabase.storage.from('dental-reports').getPublicUrl(fileName)
-          uploadedPhotos.push({ ...photo, file: undefined, preview: undefined, url: urlData.publicUrl })
+          const url = (await signPaths(supabase, [fileName]))[fileName]
+          if (!url) throw new Error('사진 주소를 만들지 못했습니다')
+          uploadedPhotos.push({ ...photo, file: undefined, preview: undefined, url })
         } else {
           uploadedPhotos.push({ ...photo, file: undefined, preview: undefined })
         }

@@ -36,7 +36,7 @@ function splitList(raw) {
 
 /** 케이스 사진이 올라가 있는 Storage 경로 (public 버킷) */
 const CASE_IMAGE_BASE =
-  `${import.meta.env.VITE_SUPABASE_URL}/storage/v1/object/public/dental-reports/library/cases`
+  `${import.meta.env.VITE_SUPABASE_URL}/storage/v1/object/public/dental-library/library/cases`
 
 /** 이미지 URL 목록(전1,후1,전2,후2…) → [{before_url, after_url}] */
 function toPairs(imageCell) {

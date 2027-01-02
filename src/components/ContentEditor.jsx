@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { signPaths } from '../lib/photoUrls'
 import { supabase } from '../lib/supabase'
 import { generateImageCaption } from '../lib/gemini'
 import { parseMarkingsAttr } from '../lib/markings'
@@ -173,8 +174,10 @@ export default function ContentEditor({ original, edited, onChange, onUploadingC
       contentType: file.type, cacheControl: IMAGE_CACHE_CONTROL, upsert: false,
     })
     if (error) throw error
-    const { data } = supabase.storage.from('dental-reports').getPublicUrl(name)
-    return data.publicUrl
+    // 보관함이 비공개라 화면에는 서명 주소를 쓴다(저장할 때 기본 주소로 바뀐다 — lib/photoUrls.js)
+    const url = (await signPaths(supabase, [name]))[name]
+    if (!url) throw new Error('사진 주소를 만들지 못했습니다')
+    return url
   }
 
   // 이미지 종횡비로 orient 결정 (portrait / landscape / wide)
